@@ -1,0 +1,4 @@
+/target
+.worktrees/
+challenge/node_modules/
+TASKS.md

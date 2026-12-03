@@ -1,0 +1,22 @@
+[package]
+name = "sharp-search"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Rust port of sharp-search (Belluxx): an MCP server that searches the web and fetches pages past bot checks"
+repository = "https://github.com/hoveychen/sharp-search-rs"
+
+[dependencies]
+axum = "0.8.9"
+bytes = "1.12.2"
+encoding_rs = "0.8.44"
+futures-util = "0.3.34"
+http-body-util = "0.1.5"
+kuchikiki = "0.8.8-speedreader"
+libc = "0.2.191"
+regex = "1.13.2"
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+tokio = { version = "1.54.1", features = ["full"] }
+url = "2.5.9"
+wreq = { version = "6.0.0-rc.31", features = ["cookies", "gzip", "brotli", "zstd", "deflate", "stream"] }
+wreq-util = "3.0.0-rc.14"
