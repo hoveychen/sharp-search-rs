@@ -1,0 +1,17 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The offline tests (the original test.py, ported), inside the image with networking disabled.
+      - run: make test
+      - run: make build
+      # check.sh and bots.py need the live web, where datacenter IPs are often blocked, so they are
+      # left to local runs.
