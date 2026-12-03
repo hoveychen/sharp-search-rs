@@ -1,5 +1,7 @@
 # sharp-search-rs
 
+[![CI](https://github.com/hoveychen/sharp-search-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/hoveychen/sharp-search-rs/actions/workflows/ci.yml)
+
 A Rust port of [sharp-search](https://github.com/Belluxx/sharp-search) by **Belluxx**: a minimal MCP
 server that searches the web and fetches pages, passes bot checks, and needs no browser and no API
 keys.
