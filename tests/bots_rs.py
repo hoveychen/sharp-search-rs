@@ -5,11 +5,12 @@ bots.py calls fetch.fetch(url); this module stands in for fetch.py and runs
 """
 
 import json
+import os
 import subprocess
 import sys
 import types
 
-BINARY = "/app/sharp-search"
+BINARY = os.environ.get("SHARP_SEARCH_BINARY", "./target/release/sharp-search")
 
 
 def fetch(url):

@@ -14,6 +14,7 @@ futures-util = "0.3.34"
 http-body-util = "0.1.5"
 kuchikiki = "0.8.8-speedreader"
 libc = "0.2.191"
+percent-encoding = "2.3.2"
 regex = "1.13.2"
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 tokio = { version = "1.54.1", features = ["full"] }
