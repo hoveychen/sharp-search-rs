@@ -21,9 +21,9 @@ it is a drop-in replacement:
 - **search** queries the default general engines directly from Rust and combines their results.
 - **fetch** requests the page with Safari's TLS and HTTP/2 fingerprint and returns it as Markdown,
   split into chunks of 40,000 characters (later chunks are served from a small cache).
-- **Bot checks**: on Linux, the optional companion runs challenge scripts in a separate
-  [happy-dom](https://github.com/capricorn86/happy-dom) process with time and memory limits.
-  The compiled companion has no file, process or network permissions.
+- **Bot checks**: challenge scripts run in [happy-dom](https://github.com/capricorn86/happy-dom),
+  compiled by Deno into a binary that runs as a separate process with no file, process or network
+  access plus a time and memory limit. No untrusted JavaScript ever runs inside the Rust process.
 - **Fallbacks**: if a site blocks the Safari request, it is fetched again as the link previews of
   Slack and iMessage (`--no-fallbacks` turns that off).
 - **Transports**: MCP over stdio (default) or streamable HTTP on port 8080 (`--http`).
@@ -41,11 +41,18 @@ it is a drop-in replacement:
 
 ## Build and install
 
-Build prerequisites are Rust 1.90 or later, a C/C++ toolchain, CMake, Clang/libclang, Perl and Git.
+Build prerequisites are Rust 1.90 or later, a C/C++ toolchain, CMake, Clang/libclang, Perl, Git
+and [Deno](https://deno.com) (for the bot-check solver).
 
 ```sh
-cargo build --release --locked
+make native   # target/release/sharp-search, and the solver next to it as target/release/challenge
 ```
+
+When installing the executable elsewhere, copy `challenge` next to it. The server looks for the
+solver there (or at `$SHARP_SEARCH_CHALLENGE`). Without it, fetch still works but can't get past
+JavaScript bot checks. On Linux the solver's
+memory is capped with `RLIMIT_DATA`; macOS doesn't support that limit, so there the server kills
+the solver once its memory footprint passes 400 MB.
 
 Claude Code:
 
@@ -59,13 +66,6 @@ Codex:
 codex mcp add sharp-search -- "$PWD/target/release/sharp-search"
 ```
 
-### Optional Linux challenge companion
-
-Run `make challenge` with Deno 2.9.8 installed to compile `target/release/challenge`. Distribute
-it next to the Linux `sharp-search` executable, or set `SHARP_SEARCH_CHALLENGE` to its path.
-Deno is a build tool for the companion. On macOS, the release uses the ordinary fetch and
-fallback paths.
-
 ### HTTP
 
 Run `./target/release/sharp-search --http` to serve `/mcp` on port 8080. The HTTP transport
@@ -74,7 +74,7 @@ has no authentication. Restrict access to the port at the network level.
 ## Tests
 
 ```sh
-make test    # offline, with the Linux challenge cases when the companion is installed
+make test    # offline, with the solver cases when the solver is built (make challenge)
 make check   # live MCP checks for stdio and HTTP
 make bots    # Python test harness for pages that use bot detection
 ```
