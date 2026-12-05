@@ -39,6 +39,10 @@ pub const CHALLENGE_SECONDS: u64 = 10;
 /// RLIMIT_DATA for the challenge binary, in KiB. It reserves about 370 MB at start, so this leaves
 /// it about 400 MB.
 pub const CHALLENGE_KB: u64 = 768 << 10;
+/// macOS rejects RLIMIT_DATA, so there the challenge binary is killed once its memory footprint
+/// passes this many bytes. A typical bot check peaks at about 100 MB.
+pub const CHALLENGE_FOOTPRINT: u64 = 400 << 20;
+const FOOTPRINT_POLL: Duration = Duration::from_millis(50);
 
 // MARK: Fallbacks
 //
@@ -149,11 +153,7 @@ pub fn solver(path: PathBuf, seconds: u64) -> Solver {
 
 /// Returns the navigation that the page's scripts trigger, {} if none, or None if the run fails.
 pub async fn run_scripts(path: PathBuf, seconds: u64, url: String, html: String) -> Option<Value> {
-    // The shell becomes the challenge binary, so that the timeout kills the right process.
-    let mut child = tokio::process::Command::new("/bin/sh")
-        .arg("-c")
-        .arg(format!("ulimit -d {CHALLENGE_KB} && exec \"$0\""))
-        .arg(&path)
+    let mut child = challenge_command(&path)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -165,13 +165,64 @@ pub async fn run_scripts(path: PathBuf, seconds: u64, url: String, html: String)
     let writer = tokio::spawn(async move {
         let _ = stdin.write_all(&input).await;
     });
-    let output = tokio::time::timeout(Duration::from_secs(seconds), child.wait_with_output()).await.ok()?.ok()?;
+    let over_memory = memory_watch(child.id());
+    // Dropping the child (on timeout or over memory) kills it.
+    let run = async {
+        tokio::select! {
+            output = child.wait_with_output() => output.ok(),
+            _ = over_memory => None,
+        }
+    };
+    let output = tokio::time::timeout(Duration::from_secs(seconds), run).await.ok()??;
     let _ = writer.await;
     if !output.status.success() {
         return None;
     }
     let step: Value = serde_json::from_slice(&output.stdout).ok()?;
     step.is_object().then_some(step)
+}
+
+/// The challenge binary under a memory limit. On Linux the shell sets RLIMIT_DATA and becomes the
+/// binary, so that the timeout kills the right process.
+#[cfg(not(target_os = "macos"))]
+fn challenge_command(path: &std::path::Path) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new("/bin/sh");
+    command.arg("-c").arg(format!("ulimit -d {CHALLENGE_KB} && exec \"$0\"")).arg(path);
+    command
+}
+
+/// macOS has no working RLIMIT_DATA; memory_watch enforces the limit instead.
+#[cfg(target_os = "macos")]
+fn challenge_command(path: &std::path::Path) -> tokio::process::Command {
+    tokio::process::Command::new(path)
+}
+
+/// Completes once the process's memory footprint passes CHALLENGE_FOOTPRINT; never on Linux, where
+/// RLIMIT_DATA applies, or once the process is gone.
+async fn memory_watch(pid: Option<u32>) {
+    #[cfg(target_os = "macos")]
+    if let Some(pid) = pid {
+        loop {
+            tokio::time::sleep(FOOTPRINT_POLL).await;
+            match footprint(pid) {
+                Some(bytes) if bytes > CHALLENGE_FOOTPRINT => return,
+                Some(_) => {}
+                None => break,
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (pid, FOOTPRINT_POLL);
+    std::future::pending::<()>().await
+}
+
+/// The physical footprint of a process in bytes (what Activity Monitor shows as Memory).
+#[cfg(target_os = "macos")]
+fn footprint(pid: u32) -> Option<u64> {
+    let mut info = std::mem::MaybeUninit::<libc::rusage_info_v2>::zeroed();
+    // SAFETY: proc_pid_rusage fills a rusage_info_v2 for RUSAGE_INFO_V2.
+    let status = unsafe { libc::proc_pid_rusage(pid as libc::c_int, libc::RUSAGE_INFO_V2, info.as_mut_ptr().cast()) };
+    (status == 0).then(|| unsafe { info.assume_init() }.ri_phys_footprint)
 }
 
 /// Answers the client's DNS lookups with the IP that `pin` checked, and nothing else.

@@ -263,11 +263,16 @@ fn test_memory_is_limited() {
     rt().block_on(async {
         // Arrays are on the JavaScript heap; typed arrays are outside it.
         for script in ["const kept = []; for (;;) kept.push(new Array(1e6).fill(Math.random()))", "const kept = []; for (;;) kept.push(new Uint8Array(5e7).fill(1))"] {
+            let started = std::time::Instant::now();
             assert!(falsy(&run_scripts(&format!("<script>{script}</script>"), 10).await), "{script}");
+            // Stopped by the memory limit, not by the 10 second timeout.
+            assert!(started.elapsed() < std::time::Duration::from_secs(8), "{script}: {:?}", started.elapsed());
         }
         let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
         unsafe { libc::getrusage(libc::RUSAGE_CHILDREN, &mut usage) };
-        assert!((usage.ru_maxrss as u64) < fetch::CHALLENGE_KB, "{} KiB", usage.ru_maxrss);
+        // ru_maxrss is in bytes on macOS and in KiB elsewhere.
+        let (peak, limit) = if cfg!(target_os = "macos") { (usage.ru_maxrss as u64, 2 * fetch::CHALLENGE_FOOTPRINT) } else { (usage.ru_maxrss as u64, fetch::CHALLENGE_KB) };
+        assert!(peak < limit, "peak {peak}, limit {limit}");
     });
 }
 
