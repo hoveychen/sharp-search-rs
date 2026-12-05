@@ -32,10 +32,11 @@ COPY tests tests
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,id=sharp-search-rs-target,target=/build/target \
     target="$(uname -m)-unknown-linux-musl" \
  && cargo build --release --locked --target "$target" \
- && cargo test --release --locked --target "$target" --no-run \
+ && cargo test --release --locked --target "$target" --lib --test offline --no-run --message-format=json > /tmp/test-artifacts.json \
  && mkdir -p /out \
  && cp "target/$target/release/sharp-search" /out/ \
- && cp "$(find "target/$target/release/deps" -maxdepth 1 -type f -name 'offline-*' -perm -u+x | head -1)" /out/offline-tests
+ && cp "$(sed -n 's|.*"executable":"\([^"]*/offline-[^"]*\)".*|\1|p' /tmp/test-artifacts.json)" /out/offline-tests \
+ && cp "$(sed -n 's|.*"executable":"\([^"]*/sharp_search-[^"]*\)".*|\1|p' /tmp/test-artifacts.json)" /out/search-tests
 
 FROM searxng/searxng:2026.11.23-a7163d091 AS runtime
 LABEL org.opencontainers.image.source="https://github.com/hoveychen/sharp-search-rs"
@@ -46,9 +47,9 @@ USER searxng
 
 # Offline tests (make test): the runtime image plus the test binary.
 FROM runtime AS test
-COPY --from=build /out/offline-tests /app/offline-tests
+COPY --from=build /out/offline-tests /out/search-tests /app/
 ENV SHARP_SEARCH_CHALLENGE=/app/challenge
-ENTRYPOINT ["/app/offline-tests"]
+ENTRYPOINT ["/bin/sh", "-c", "/app/search-tests \"$@\" && exec /app/offline-tests \"$@\"", "tests"]
 
 FROM runtime
 ENTRYPOINT ["/app/sharp-search"]

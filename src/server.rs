@@ -1,11 +1,9 @@
-//! MCP server with two tools: search, backed by SearXNG on loopback, and fetch.
+//! MCP server with two tools: search and fetch.
 //!
 //! Serves MCP over stdio (newline-delimited JSON-RPC), or over Streamable HTTP at :8080/mcp.
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
@@ -13,16 +11,16 @@ use tokio::sync::Semaphore;
 
 use crate::fetch::{Fetcher, Page};
 use crate::pyjson::{py_str, truthy};
-use crate::text::{chars, prefix, quote_plus, slice, squash, strip};
+use crate::search::Engine;
+use crate::text::{chars, prefix, slice, squash, strip};
 
-pub const SEARXNG_PORT: u16 = 8888;
 pub const HTTP_PORT: u16 = 8080;
 const DEFAULT_LIMIT: i64 = 8;
 const MAX_LIMIT: i64 = 20;
 const MAX_SNIPPET: usize = 500;
 pub const PAGE_CHARACTERS: usize = 40000;
 const KEPT_PAGES: usize = 16;
-/// Concurrent tool calls. SearXNG idles at about 140 MB, and a fetch uses up to 75 MB.
+/// Concurrent tool calls.
 const WORK: usize = 4;
 pub const VERSION: &str = "1.1.1";
 
@@ -64,83 +62,6 @@ pub type SearchBackend = Arc<dyn Fn(String) -> BoxFuture<'static, Result<Vec<u8>
 pub type FetchBackend = Arc<dyn Fn(String) -> BoxFuture<'static, Result<Page, ToolError>> + Send + Sync>;
 
 // MARK: Search
-
-/// SearXNG, started on demand as a child process listening on loopback.
-pub struct Engine {
-    pub dir: PathBuf,
-    pub port: u16,
-    /// Off in tests, where something else stands in for SearXNG.
-    pub start: bool,
-    child: Mutex<Option<std::process::Child>>,
-    client: wreq::Client,
-}
-
-impl Engine {
-    pub fn new(dir: PathBuf, port: u16, start: bool) -> Arc<Engine> {
-        // SearXNG answers a "!!" query with a redirect to another website. Following it would load
-        // that page from here, outside the checks in fetch.
-        let client = wreq::Client::builder().no_proxy().redirect(wreq::redirect::Policy::none()).timeout(Duration::from_secs(20)).build().unwrap();
-        Arc::new(Engine { dir, port, start, child: Mutex::new(None), client })
-    }
-
-    pub fn start_engine(&self) {
-        if !self.start {
-            return;
-        }
-        let mut child = self.child.lock().unwrap();
-        let running = child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
-        if !running {
-            let mut secret = [0u8; 32];
-            if let Ok(mut random) = std::fs::File::open("/dev/urandom") {
-                use std::io::Read;
-                let _ = random.read_exact(&mut secret);
-            }
-            let secret: String = secret.iter().map(|b| format!("{b:02x}")).collect();
-            let started = std::process::Command::new(self.dir.join(".venv/bin/granian"))
-                .arg("searx.webapp:app")
-                .current_dir(&self.dir)
-                .env("GRANIAN_HOST", "127.0.0.1")
-                .env("GRANIAN_PORT", self.port.to_string())
-                .env("SEARXNG_SECRET", secret)
-                .stdin(std::process::Stdio::null())
-                .spawn();
-            match started {
-                Ok(c) => *child = Some(c),
-                Err(error) => eprintln!("sharp-search-mcp: could not start SearXNG: {error}"),
-            }
-        }
-    }
-
-    pub async fn search(self: Arc<Self>, query: String) -> Result<Vec<u8>, ToolError> {
-        let engine = self.clone();
-        tokio::task::spawn_blocking(move || engine.start_engine()).await.ok();
-        let address = search_address(self.port, &query);
-        // SearXNG takes a few seconds to start listening.
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-        loop {
-            match self.client.get(&address).send().await {
-                Ok(answer) => {
-                    let status = answer.status().as_u16();
-                    if (300..400).contains(&status) {
-                        return Err("\"!!\" shortcuts are not supported. Remove \"!!\" from the query".into());
-                    }
-                    if status >= 400 {
-                        return Err(format!("the search engine failed: HTTP {status}"));
-                    }
-                    return answer.bytes().await.map(|b| b.to_vec()).map_err(|_| "the search engine is not responding".into());
-                }
-                Err(error) if error.is_connect() && tokio::time::Instant::now() < deadline => {
-                    tokio::time::sleep(Duration::from_millis(500)).await;
-                }
-                Err(_) => return Err("the search engine is not responding".into()),
-            }
-        }
-    }
-}
-
-pub fn search_address(port: u16, query: &str) -> String {
-    format!("http://127.0.0.1:{port}/search?q={}&format=json", quote_plus(query))
-}
 
 fn clean(text: Option<&Value>) -> String {
     let line = match text {
@@ -208,7 +129,7 @@ impl Server {
         Arc::new(Server { search, fetch, pages: Mutex::new(VecDeque::new()), work: Semaphore::new(WORK) })
     }
 
-    /// The server as it runs in the container: SearXNG at `engine`, pages fetched by `fetcher`.
+    /// The production server with native search and fetch backends.
     pub fn standard(engine: Arc<Engine>, fetcher: Fetcher) -> Arc<Server> {
         let fetcher = Arc::new(fetcher);
         Server::new(

@@ -1,0 +1,28 @@
+{
+  "type": "standard",
+  "titles": {
+    "canonical": "Eiffel_Tower",
+    "normalized": "Eiffel Tower",
+    "display": "<span lang=\"en\" dir=\"ltr\"><span class=\"mw-page-title-main\">Eiffel Tower</span></span>"
+  },
+  "thumbnail": {
+    "source": "https://thumb.wikimedia.org/wikipedia/en/thumb/b/ba/Eiffel_Tower_logo.svg/330px-Eiffel_Tower_logo.svg.png?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+    "width": 330,
+    "height": 423
+  },
+  "content_urls": {
+    "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Eiffel_Tower",
+      "revisions": "https://en.wikipedia.org/wiki/Eiffel_Tower?action=history",
+      "edit": "https://en.wikipedia.org/wiki/Eiffel_Tower?action=edit",
+      "talk": "https://en.wikipedia.org/wiki/Talk:Eiffel_Tower"
+    },
+    "mobile": {
+      "page": "https://en.wikipedia.org/wiki/Eiffel_Tower",
+      "revisions": "https://en.wikipedia.org/wiki/Special:History/Eiffel_Tower",
+      "edit": "https://en.wikipedia.org/wiki/Eiffel_Tower?action=edit",
+      "talk": "https://en.wikipedia.org/wiki/Talk:Eiffel_Tower"
+    }
+  },
+  "extract": "The Eiffel Tower is a lattice tower on the Champ de Mars in Paris, France. It is named after the engineer Gustave Eiffel, whose company designed and built the tower from 1887 to 1889."
+}

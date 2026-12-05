@@ -1568,6 +1568,7 @@ dependencies = [
  "http-body-util",
  "kuchikiki",
  "libc",
+ "percent-encoding",
  "regex",
  "serde_json",
  "tokio",

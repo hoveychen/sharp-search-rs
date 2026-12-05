@@ -11,7 +11,8 @@ use axum::http::{Request, Response};
 use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
 use sharp_search::fetch::{self, Fetcher, Page, Unreadable};
-use sharp_search::server::{Engine, Server, search_address};
+use sharp_search::search::Engine;
+use sharp_search::server::Server;
 use sharp_search::{address, markdown};
 
 fn rt() -> tokio::runtime::Runtime {
@@ -137,19 +138,12 @@ fn test_errors() {
 }
 
 #[test]
-fn test_query_encoding() {
-    assert_eq!(search_address(8888, "c++ & rust?"), "http://127.0.0.1:8888/search?q=c%2B%2B+%26+rust%3F&format=json");
-}
-
-#[test]
-fn test_redirects_are_not_followed() {
+fn test_search_shortcut_cannot_redirect() {
     rt().block_on(async {
-        // Site stands in for SearXNG, which answers "!!" queries with a redirect.
-        let port = site().await;
-        let engine = Engine::new("/nonexistent".into(), port, false);
-        let server = Server::standard(engine, Fetcher::default());
-        let result = call(&server, "search", json!({"query": "!! rust"})).await;
-        assert_eq!((text(&result), result["isError"].clone()), ("\"!!\" shortcuts are not supported. Remove \"!!\" from the query".to_string(), json!(true)));
+        let server = Server::standard(Engine::new(), Fetcher::default());
+        let result = call(&server, "search", json!({"query": "!!g rust"})).await;
+        assert_eq!(text(&result), "\"!!\" shortcuts are not supported. Remove \"!!\" from the query");
+        assert_eq!(result["isError"], true);
     });
 }
 
