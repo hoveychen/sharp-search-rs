@@ -43,11 +43,17 @@ it is a drop-in replacement:
 
 ## Build and install
 
-Build prerequisites are Rust 1.90 or later, a C/C++ toolchain, CMake, Clang/libclang, Perl and Git.
+Build prerequisites are Rust 1.90 or later, a C/C++ toolchain, CMake, Clang/libclang, Perl, Git
+and [Deno](https://deno.com) (for the bot-check solver).
 
 ```sh
-cargo build --release --locked
+make native   # target/release/sharp-search, and the solver next to it as target/release/challenge
 ```
+
+The server looks for the solver next to its own executable (or at `$SHARP_SEARCH_CHALLENGE`).
+Without it, fetch still works but can't get past JavaScript bot checks. On Linux the solver's
+memory is capped with `RLIMIT_DATA`; macOS doesn't support that limit, so there the server kills
+the solver once its memory footprint passes 400 MB.
 
 Claude Code:
 
