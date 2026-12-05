@@ -20,7 +20,7 @@ It is not affiliated with or endorsed by the original author.
 The same two tools (`search`, `fetch`) with the same names, descriptions, arguments and output, so
 it is a drop-in replacement:
 
-- **search** asks a SearXNG instance that runs as a child process in the same container.
+- **search** queries the default general engines directly from Rust and combines their results.
 - **fetch** requests the page with Safari's TLS and HTTP/2 fingerprint and returns it as Markdown,
   split into chunks of 40,000 characters (later chunks are served from a small cache).
 - **Bot checks**: challenge scripts run in [happy-dom](https://github.com/capricorn86/happy-dom),
@@ -35,32 +35,30 @@ it is a drop-in replacement:
 
 ## What is different
 
-- The server is a single static Rust binary (musl) instead of Python. The TLS fingerprint comes from
-  [wreq](https://github.com/0x676e67/wreq) (BoringSSL) instead of curl_cffi; see
-  [Known differences](#known-differences).
+- The server runs as a local Rust executable. Search and ordinary fetches require neither Docker,
+  Python, nor a local SearXNG service. The TLS fingerprint comes from
+  [wreq](https://github.com/0x676e67/wreq) (BoringSSL).
 - `sharp-search fetch <url>` prints one fetch as JSON, which is handy for debugging and is what the
   bot benchmark uses.
 
-## Build
+## Build and install
+
+Build prerequisites are Rust 1.90 or later, a C/C++ toolchain, CMake, Clang/libclang, Perl and Git.
 
 ```sh
-make build        # docker image sharp-search-rs
+cargo build --release --locked
 ```
-
-No image is published; build it locally.
-
-## Install
 
 Claude Code:
 
 ```sh
-claude mcp add -s user sharp-search -- docker run -i --rm sharp-search-rs
+claude mcp add -s user sharp-search -- "$PWD/target/release/sharp-search"
 ```
 
 Codex:
 
 ```sh
-codex mcp add sharp-search -- docker run -i --rm sharp-search-rs
+codex mcp add sharp-search -- "$PWD/target/release/sharp-search"
 ```
 
 Over HTTP, bind the port to localhost only (the server has no authentication):
@@ -84,7 +82,40 @@ make check   # the original check.sh, unchanged: both transports against the liv
 make bots    # the original bots.py, unchanged, driving the Rust fetcher: pages behind bot detection
 ```
 
-### Results against the original
+### Live search comparison
+
+The baseline is the Rust server before the native search port, running the pinned SearXNG
+image `2026.11.23-a7163d091`. Its resolved `general` engine list after applying this repository's
+settings was Wikipedia, currency, Wikidata, DuckDuckGo, Google CSE, Lingva, Yahoo, DictZone and
+MyMemory Translated. Google web and Bing web were disabled in the pinned defaults.
+
+To regenerate the comparison, use an existing `sharp-search-rs:searxng-baseline` tag or build
+the baseline from its historical source:
+
+```sh
+git archive 1dffdb5 | docker build --load -t sharp-search-rs:searxng-baseline -
+cargo build --release --locked
+python3 tests/search_smoke.py
+```
+
+The smoke test calls both servers through MCP with `limit: 20`, counts numbered result URLs,
+and reports the number of shared URLs. Jaccard is the shared count divided by the number of
+distinct URLs across both outputs. Answers and infoboxes have no numbered URLs. A run can
+vary with upstream timeouts, bot checks and ranking. The smoke test fails if either backend
+returns no URLs across the entire batch.
+
+Measured on 2026-12-05 on the same Apple Silicon Mac and network. The Docker time for the
+first query includes the SearXNG subprocess startup. The Rust executable was a release build.
+
+| Query | Docker URLs | Rust URLs | Shared URLs | Jaccard | Docker s | Rust s |
+|---|---:|---:|---:|---:|---:|---:|
+| Rust programming language | 7 | 20 | 4 | 17% | 5.06 | 3.00 |
+| Python programming language | 20 | 20 | 11 | 38% | 2.04 | 2.01 |
+| Eiffel Tower | 20 | 20 | 14 | 54% | 1.49 | 3.00 |
+| site:docs.rs serde | 20 | 20 | 14 | 54% | 3.02 | 3.00 |
+| 10 usd to eur | 20 | 20 | 13 | 48% | 0.92 | 1.61 |
+
+### Historical baseline against the original
 
 Run on the same machine and network, the two images back to back (the original image built from
 the upstream repository at the time of the port):
@@ -108,5 +139,8 @@ HTTP/2 Akamai fingerprint, and the same request headers in the same order.
   updates its Safari profile, they can drift apart.
 - **Error messages** for failed connections are worded differently (for example `unexpected EOF`
   instead of curl's `SSL_connect: Connection closed abruptly`).
-- `make test` runs the original `test.py` cases ported one to one to Rust; the one case that mocked
-  Python's URL opener checks the generated search URL instead.
+- The Rust search backend covers the nine engines above, their shortcuts, and the general, web
+  and translation categories. The SearXNG plugin system and other engine shortcuts are outside
+  this backend. `!!` shortcuts are rejected before issuing requests.
+- Parser fixtures run offline via `make test`, alongside the existing MCP, fetch and SSRF
+  tests. Engine parsers may need updates when upstream response formats change.
