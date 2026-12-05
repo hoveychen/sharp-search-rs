@@ -8,10 +8,8 @@ keys.
 
 The original project is MIT licensed, Copyright (c) 2026 Belluxx. This port keeps that copyright
 notice (see [LICENSE](LICENSE); the original license text is also kept verbatim in
-[LICENSE.upstream](LICENSE.upstream)). The bot-check solver (`challenge/`), the SearXNG settings
-(`searxng/settings.yml`) and the end-to-end test scripts (`tests/check.sh`, `tests/bots.py`) are
-taken unchanged from the original. All credit for the design goes to the original author; bugs in
-the port are mine.
+[LICENSE.upstream](LICENSE.upstream)). The bot-check solver (`challenge/`) and the bot benchmark
+(`tests/bots.py`) come from the original project.
 
 It is not affiliated with or endorsed by the original author.
 
@@ -50,8 +48,9 @@ and [Deno](https://deno.com) (for the bot-check solver).
 make native   # target/release/sharp-search, and the solver next to it as target/release/challenge
 ```
 
-The server looks for the solver next to its own executable (or at `$SHARP_SEARCH_CHALLENGE`).
-Without it, fetch still works but can't get past JavaScript bot checks. On Linux the solver's
+When installing the executable elsewhere, copy `challenge` next to it. The server looks for the
+solver there (or at `$SHARP_SEARCH_CHALLENGE`). Without it, fetch still works but can't get past
+JavaScript bot checks. On Linux the solver's
 memory is capped with `RLIMIT_DATA`; macOS doesn't support that limit, so there the server kills
 the solver once its memory footprint passes 400 MB.
 
@@ -67,25 +66,17 @@ Codex:
 codex mcp add sharp-search -- "$PWD/target/release/sharp-search"
 ```
 
-Over HTTP, bind the port to localhost only (the server has no authentication):
+### HTTP
 
-```sh
-docker run -d --rm -p 127.0.0.1:8080:8080 sharp-search-rs --http
-# MCP endpoint: http://127.0.0.1:8080/mcp
-```
-
-For extra hardening:
-
-```sh
-docker run -i --rm --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --memory 512m sharp-search-rs
-```
+Run `./target/release/sharp-search --http` to serve `/mcp` on port 8080. The HTTP transport
+has no authentication. Restrict access to the port at the network level.
 
 ## Tests
 
 ```sh
-make test    # the original test.py, ported to Rust (tests/offline.rs), run with --network none
-make check   # the original check.sh, unchanged: both transports against the live web
-make bots    # the original bots.py, unchanged, driving the Rust fetcher: pages behind bot detection
+make test    # offline, with the solver cases when the solver is built (make challenge)
+make check   # live MCP checks for stdio and HTTP
+make bots    # Python test harness for pages that use bot detection
 ```
 
 ### Live search comparison

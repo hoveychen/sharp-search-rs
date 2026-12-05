@@ -1,25 +1,37 @@
-IMAGE := sharp-search-rs
-PYTHON := /usr/local/searxng/.venv/bin/python
+CARGO_TARGET_DIR ?= target
+export CARGO_TARGET_DIR
+BINARY := $(abspath $(CARGO_TARGET_DIR)/release/sharp-search)
+CHALLENGE := $(abspath $(CARGO_TARGET_DIR)/release/challenge)
+TEST_CHALLENGE := $(or $(SHARP_SEARCH_CHALLENGE),$(CHALLENGE))
 
-.PHONY: build native test check bots
+.PHONY: build challenge native test check bots
 
 build:
-	docker build --load -t $(IMAGE) .
+	cargo build --locked --release
 
-# The server and the bot-check solver for this machine, side by side in target/release. Needs Deno.
-native:
-	cargo build --release --locked
-	cd challenge && deno install --frozen && deno compile --frozen --no-prompt --allow-env=WS_NO_BUFFER_UTIL,WS_NO_UTF_8_VALIDATE --output ../target/release/challenge challenge.mjs
+# The bot-check solver, compiled by Deno for this machine next to the server. Without it, fetch
+# can't get past JavaScript bot checks.
+challenge:
+	mkdir -p "$(dir $(CHALLENGE))"
+	cd challenge && deno install --frozen && deno compile --frozen --no-prompt \
+		--allow-env=WS_NO_BUFFER_UTIL,WS_NO_UTF_8_VALIDATE --output "$(CHALLENGE)" challenge.mjs
 
-# Offline tests, inside the image with networking disabled.
+# The server and the solver, side by side.
+native: build challenge
+
+# Offline tests. The solver tests run when the solver is built.
 test:
-	docker build --load --target test -t $(IMAGE)-test .
-	docker run --rm --network none $(IMAGE)-test --test-threads 4
+	@if [ -x "$(TEST_CHALLENGE)" ]; then \
+		SHARP_SEARCH_CHALLENGE="$(TEST_CHALLENGE)" cargo test --locked; \
+	else \
+		echo "No solver at $(TEST_CHALLENGE) (make challenge); skipping the solver tests."; \
+		cargo test --locked -- --skip test_solves_bot_check --skip test_memory_is_limited \
+			--skip test_time_is_limited --skip test_no_file_or_network_access_after_escaping_vm \
+			--skip test_bot_check; \
+	fi
 
-# End-to-end tests of both transports against the live web (the original project's check.sh).
 check: build
-	./tests/check.sh $(IMAGE)
+	./tests/check.sh "$(BINARY)"
 
-# Fetches pages behind bot detection on the live web, and prints the failures and a score.
 bots: build
-	docker run --rm -v "$(CURDIR)/tests/bots.py:/app/bots.py:ro" -v "$(CURDIR)/tests/bots_rs.py:/app/bots_rs.py:ro" -w /app --entrypoint $(PYTHON) $(IMAGE) bots_rs.py
+	SHARP_SEARCH_BINARY="$(BINARY)" python3 tests/bots_rs.py
