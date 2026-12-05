@@ -8,10 +8,8 @@ keys.
 
 The original project is MIT licensed, Copyright (c) 2026 Belluxx. This port keeps that copyright
 notice (see [LICENSE](LICENSE); the original license text is also kept verbatim in
-[LICENSE.upstream](LICENSE.upstream)). The bot-check solver (`challenge/`), the SearXNG settings
-(`searxng/settings.yml`) and the end-to-end test scripts (`tests/check.sh`, `tests/bots.py`) are
-taken unchanged from the original. All credit for the design goes to the original author; bugs in
-the port are mine.
+[LICENSE.upstream](LICENSE.upstream)). The bot-check solver (`challenge/`) and the bot benchmark
+(`tests/bots.py`) come from the original project.
 
 It is not affiliated with or endorsed by the original author.
 
@@ -23,9 +21,9 @@ it is a drop-in replacement:
 - **search** queries the default general engines directly from Rust and combines their results.
 - **fetch** requests the page with Safari's TLS and HTTP/2 fingerprint and returns it as Markdown,
   split into chunks of 40,000 characters (later chunks are served from a small cache).
-- **Bot checks**: challenge scripts run in [happy-dom](https://github.com/capricorn86/happy-dom),
-  compiled by Deno into a binary that runs as a separate process with no file, process or network
-  access plus a time and memory limit. No untrusted JavaScript ever runs inside the Rust process.
+- **Bot checks**: on Linux, the optional companion runs challenge scripts in a separate
+  [happy-dom](https://github.com/capricorn86/happy-dom) process with time and memory limits.
+  The compiled companion has no file, process or network permissions.
 - **Fallbacks**: if a site blocks the Safari request, it is fetched again as the link previews of
   Slack and iMessage (`--no-fallbacks` turns that off).
 - **Transports**: MCP over stdio (default) or streamable HTTP on port 8080 (`--http`).
@@ -61,25 +59,24 @@ Codex:
 codex mcp add sharp-search -- "$PWD/target/release/sharp-search"
 ```
 
-Over HTTP, bind the port to localhost only (the server has no authentication):
+### Optional Linux challenge companion
 
-```sh
-docker run -d --rm -p 127.0.0.1:8080:8080 sharp-search-rs --http
-# MCP endpoint: http://127.0.0.1:8080/mcp
-```
+Run `make challenge` with Deno 2.9.8 installed to compile `target/release/challenge`. Distribute
+it next to the Linux `sharp-search` executable, or set `SHARP_SEARCH_CHALLENGE` to its path.
+Deno is a build tool for the companion. On macOS, the release uses the ordinary fetch and
+fallback paths.
 
-For extra hardening:
+### HTTP
 
-```sh
-docker run -i --rm --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --memory 512m sharp-search-rs
-```
+Run `./target/release/sharp-search --http` to serve `/mcp` on port 8080. The HTTP transport
+has no authentication. Restrict access to the port at the network level.
 
 ## Tests
 
 ```sh
-make test    # the original test.py, ported to Rust (tests/offline.rs), run with --network none
-make check   # the original check.sh, unchanged: both transports against the live web
-make bots    # the original bots.py, unchanged, driving the Rust fetcher: pages behind bot detection
+make test    # offline, with the Linux challenge cases when the companion is installed
+make check   # live MCP checks for stdio and HTTP
+make bots    # Python test harness for pages that use bot detection
 ```
 
 ### Live search comparison

@@ -6,12 +6,14 @@ on:
   pull_request:
 
 jobs:
-  docker:
+  native:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # The offline tests (the original test.py, ported), inside the image with networking disabled.
+      - uses: dtolnay/rust-toolchain@1.90.0
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.8
+      - run: make challenge
       - run: make test
       - run: make build
-      # check.sh and bots.py need the live web, where datacenter IPs are often blocked, so they are
-      # left to local runs.
