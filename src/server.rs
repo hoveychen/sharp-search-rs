@@ -23,6 +23,8 @@ const KEPT_PAGES: usize = 16;
 /// Concurrent tool calls.
 const WORK: usize = 4;
 pub const VERSION: &str = "1.1.1";
+/// Shown to the agent even before it loads the tool schemas, so it knows when to reach for them.
+pub const INSTRUCTIONS: &str = "Use this server's fetch to read web pages that other fetch tools or curl can't: Reddit (reddit.com, old.reddit.com), X/Twitter, and sites behind Cloudflare or other bot checks. For those sites, call fetch first instead of trying another fetch tool. For any other page, switch to fetch as soon as another tool returns 403, a block page, a CAPTCHA or an empty result, rather than telling the user the page can't be read. Use search for web searches when you need the URLs to fetch.";
 
 pub fn tools() -> Value {
     json!([
@@ -199,7 +201,7 @@ impl Server {
             Some("initialize") => {
                 // Nothing this server uses differs between protocol versions.
                 let version = params.get("protocolVersion").filter(|v| truthy(v)).cloned().unwrap_or(json!("2025-11-25"));
-                json!({"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": "sharp-search", "version": VERSION}})
+                json!({"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": "sharp-search", "version": VERSION}, "instructions": INSTRUCTIONS})
             }
             Some("ping") => json!({}),
             Some("tools/list") => json!({"tools": tools()}),
