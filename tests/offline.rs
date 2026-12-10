@@ -48,6 +48,7 @@ fn test_messages() {
         let server = Server::new(unused_search(), unused_fetch());
         let initialized = server.answer(&object(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}))).await.unwrap();
         assert_eq!(initialized["result"]["protocolVersion"], "2025-11-25");
+        assert!(initialized["result"]["instructions"].as_str().is_some_and(|s| s.contains("Reddit")), "instructions tell the agent when to use fetch");
         assert!(server.answer(&object(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))).await.is_none(), "notifications get no response");
         assert_eq!(server.answer(&object(json!({"jsonrpc": "2.0", "id": "a", "method": "server/discover"}))).await.unwrap()["error"]["code"], -32601);
         assert_eq!(server.answer(&object(json!({"jsonrpc": "2.0", "id": 0, "method": "ping"}))).await.unwrap(), json!({"jsonrpc": "2.0", "id": 0, "result": {}}));
