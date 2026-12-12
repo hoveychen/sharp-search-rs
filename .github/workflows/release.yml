@@ -1,0 +1,104 @@
+name: Release
+
+# Push a tag like v0.1.0 to build the server and the bot-check solver for each platform and
+# publish them as a GitHub release. install.sh and install.ps1 download from the latest release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to (re)publish, for example v0.1.0
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-apple-darwin, os: macos-latest }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@1.90.0
+        with:
+          targets: ${{ matrix.target }}
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.8
+      - name: Point bindgen at LLVM
+        if: runner.os == 'Windows'
+        run: echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
+      - name: Build the server
+        run: cargo build --locked --release --target ${{ matrix.target }}
+      - name: Build the solver
+        working-directory: challenge
+        run: |
+          deno install --frozen
+          deno compile --frozen --no-prompt --target ${{ matrix.target }} \
+            --allow-env=WS_NO_BUFFER_UTIL,WS_NO_UTF_8_VALIDATE --output ../dist/challenge challenge.mjs
+      - name: Package
+        run: |
+          name=sharp-search-${{ matrix.target }}
+          exe=""; [[ "${{ matrix.target }}" == *windows* ]] && exe=.exe
+          # deno compile may or may not add .exe for Windows targets.
+          [ -n "$exe" ] && [ ! -f dist/challenge.exe ] && mv dist/challenge dist/challenge.exe
+          mkdir -p "dist/$name"
+          cp "target/${{ matrix.target }}/release/sharp-search$exe" "dist/challenge$exe" \
+            LICENSE LICENSE.upstream README.md "dist/$name/"
+          cd dist
+          if [ -n "$exe" ]; then
+            7z a -tzip "$name.zip" "$name" >/dev/null
+          else
+            tar czf "$name.tar.gz" "$name"
+          fi
+      - name: Check the packaged server starts
+        if: matrix.target != 'x86_64-apple-darwin' || runner.arch == 'X64'
+        run: |
+          exe=""; [[ "${{ matrix.target }}" == *windows* ]] && exe=.exe
+          out=$(echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | "dist/sharp-search-${{ matrix.target }}/sharp-search$exe")
+          echo "$out" | grep -q '"fetch"'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: dist/sharp-search-${{ matrix.target }}.*
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum sharp-search-* > SHA256SUMS
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* install.sh install.ps1 --clobber
+          else
+            gh release create "$TAG" dist/* install.sh install.ps1 --title "$TAG" --generate-notes
+          fi
