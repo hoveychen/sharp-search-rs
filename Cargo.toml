@@ -1,6 +1,6 @@
 [package]
 name = "sharp-search"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "MIT"
 description = "Rust port of sharp-search (Belluxx): an MCP server that searches the web and fetches pages past bot checks"
