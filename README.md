@@ -39,7 +39,36 @@ it is a drop-in replacement:
 - `sharp-search fetch <url>` prints one fetch as JSON, which is handy for debugging and is what the
   bot benchmark uses.
 
-## Build and install
+## Install
+
+Prebuilt executables for Linux (x86_64, arm64), macOS (Apple Silicon, Intel) and Windows (x86_64)
+are attached to each [release](https://github.com/hoveychen/sharp-search-rs/releases), with the
+bot-check solver next to the server. One command downloads the latest release, checks its SHA-256,
+installs both executables, and registers the MCP server with Claude Code and Codex if they are
+installed. Run it again to update.
+
+macOS and Linux (installs to `~/.local/bin`):
+
+```sh
+curl -fsSL https://github.com/hoveychen/sharp-search-rs/releases/latest/download/install.sh | sh
+```
+
+Windows PowerShell (installs to `%LOCALAPPDATA%\Programs\sharp-search` and adds it to your PATH):
+
+```powershell
+irm https://github.com/hoveychen/sharp-search-rs/releases/latest/download/install.ps1 | iex
+```
+
+Neither needs a prompt answered, so an agent can run them as is. Options, as environment variables:
+`SHARP_SEARCH_VERSION=v0.1.0` installs that release, `SHARP_SEARCH_DIR` picks the directory, and
+`SHARP_SEARCH_NO_MCP=1` skips the MCP registration. New Claude Code and Codex sessions get the
+`search` and `fetch` tools.
+
+Releases are built by [.github/workflows/release.yml](.github/workflows/release.yml) when a `v*`
+tag is pushed. On Windows the solver has the same 400 MB memory limit as on macOS, measured as
+the process's private bytes.
+
+## Build from source
 
 Build prerequisites are Rust 1.90 or later, a C/C++ toolchain, CMake, Clang/libclang, Perl, Git
 and [Deno](https://deno.com) (for the bot-check solver).

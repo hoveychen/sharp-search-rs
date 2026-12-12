@@ -269,11 +269,14 @@ fn test_memory_is_limited() {
             // Stopped by the memory limit, not by the 10 second timeout.
             assert!(started.elapsed() < std::time::Duration::from_secs(8), "{script}: {:?}", started.elapsed());
         }
-        let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
-        unsafe { libc::getrusage(libc::RUSAGE_CHILDREN, &mut usage) };
-        // ru_maxrss is in bytes on macOS and in KiB elsewhere.
-        let (peak, limit) = if cfg!(target_os = "macos") { (usage.ru_maxrss as u64, 2 * fetch::CHALLENGE_FOOTPRINT) } else { (usage.ru_maxrss as u64, fetch::CHALLENGE_KB) };
-        assert!(peak < limit, "peak {peak}, limit {limit}");
+        #[cfg(unix)]
+        {
+            let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+            unsafe { libc::getrusage(libc::RUSAGE_CHILDREN, &mut usage) };
+            // ru_maxrss is in bytes on macOS and in KiB elsewhere.
+            let (peak, limit) = if cfg!(target_os = "macos") { (usage.ru_maxrss as u64, 2 * fetch::CHALLENGE_FOOTPRINT) } else { (usage.ru_maxrss as u64, fetch::CHALLENGE_KB) };
+            assert!(peak < limit, "peak {peak}, limit {limit}");
+        }
     });
 }
 

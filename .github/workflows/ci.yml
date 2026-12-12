@@ -17,3 +17,34 @@ jobs:
       - run: make challenge
       - run: make test
       - run: make build
+
+  # The same offline tests, solver included, on the other release platforms.
+  other:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.90.0
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.8
+      - name: Point bindgen at LLVM
+        if: runner.os == 'Windows'
+        run: echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
+      - name: Build the solver
+        working-directory: challenge
+        run: |
+          deno install --frozen
+          deno compile --frozen --no-prompt --allow-env=WS_NO_BUFFER_UTIL,WS_NO_UTF_8_VALIDATE \
+            --output ../solver/challenge challenge.mjs
+      - name: Test
+        run: |
+          # pwd -W gives Git Bash's directory as a Windows path.
+          dir=$(cd solver && { pwd -W 2>/dev/null || pwd; })
+          SHARP_SEARCH_CHALLENGE="$dir/$(ls solver)" cargo test --locked

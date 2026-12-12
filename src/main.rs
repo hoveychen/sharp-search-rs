@@ -36,6 +36,7 @@ async fn main() {
     }
     let fetcher = Fetcher { fallbacks: !options.contains("--no-fallbacks"), ..Fetcher::default() };
     // Exit cleanly when stopped with SIGTERM.
+    #[cfg(unix)]
     tokio::spawn(async {
         if let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
             term.recv().await;

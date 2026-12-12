@@ -39,8 +39,9 @@ pub const CHALLENGE_SECONDS: u64 = 10;
 /// RLIMIT_DATA for the challenge binary, in KiB. It reserves about 370 MB at start, so this leaves
 /// it about 400 MB.
 pub const CHALLENGE_KB: u64 = 768 << 10;
-/// macOS rejects RLIMIT_DATA, so there the challenge binary is killed once its memory footprint
-/// passes this many bytes. A typical bot check peaks at about 100 MB.
+/// macOS rejects RLIMIT_DATA and Windows has no rlimits, so there the challenge binary is killed
+/// once its memory footprint (on Windows, its private bytes) passes this many bytes. A typical bot
+/// check peaks at about 100 MB.
 pub const CHALLENGE_FOOTPRINT: u64 = 400 << 20;
 const FOOTPRINT_POLL: Duration = Duration::from_millis(50);
 
@@ -138,13 +139,15 @@ async fn system_lookup(host: String, port: u16) -> std::io::Result<Vec<IpAddr>> 
     Ok(tokio::net::lookup_host((host.as_str(), port)).await?.map(|a| a.ip()).collect())
 }
 
-/// The challenge binary: $SHARP_SEARCH_CHALLENGE, or `challenge` next to this executable.
+/// The challenge binary: $SHARP_SEARCH_CHALLENGE, or `challenge` (`challenge.exe` on Windows) next
+/// to this executable.
 pub fn challenge_path() -> PathBuf {
     if let Some(path) = std::env::var_os("SHARP_SEARCH_CHALLENGE") {
         return path.into();
     }
+    let name = format!("challenge{}", std::env::consts::EXE_SUFFIX);
     let exe = std::env::current_exe().unwrap_or_default();
-    exe.parent().map(|d| d.join("challenge")).unwrap_or_else(|| "challenge".into())
+    exe.parent().map(|d| d.join(&name)).unwrap_or_else(|| name.into())
 }
 
 pub fn solver(path: PathBuf, seconds: u64) -> Solver {
@@ -184,15 +187,16 @@ pub async fn run_scripts(path: PathBuf, seconds: u64, url: String, html: String)
 
 /// The challenge binary under a memory limit. On Linux the shell sets RLIMIT_DATA and becomes the
 /// binary, so that the timeout kills the right process.
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn challenge_command(path: &std::path::Path) -> tokio::process::Command {
     let mut command = tokio::process::Command::new("/bin/sh");
     command.arg("-c").arg(format!("ulimit -d {CHALLENGE_KB} && exec \"$0\"")).arg(path);
     command
 }
 
-/// macOS has no working RLIMIT_DATA; memory_watch enforces the limit instead.
-#[cfg(target_os = "macos")]
+/// macOS has no working RLIMIT_DATA and Windows has no rlimits; memory_watch enforces the limit
+/// instead.
+#[cfg(any(target_os = "macos", windows))]
 fn challenge_command(path: &std::path::Path) -> tokio::process::Command {
     tokio::process::Command::new(path)
 }
@@ -200,7 +204,7 @@ fn challenge_command(path: &std::path::Path) -> tokio::process::Command {
 /// Completes once the process's memory footprint passes CHALLENGE_FOOTPRINT; never on Linux, where
 /// RLIMIT_DATA applies, or once the process is gone.
 async fn memory_watch(pid: Option<u32>) {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     if let Some(pid) = pid {
         loop {
             tokio::time::sleep(FOOTPRINT_POLL).await;
@@ -211,7 +215,7 @@ async fn memory_watch(pid: Option<u32>) {
             }
         }
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(unix, not(target_os = "macos")))]
     let _ = (pid, FOOTPRINT_POLL);
     std::future::pending::<()>().await
 }
@@ -223,6 +227,47 @@ fn footprint(pid: u32) -> Option<u64> {
     // SAFETY: proc_pid_rusage fills a rusage_info_v2 for RUSAGE_INFO_V2.
     let status = unsafe { libc::proc_pid_rusage(pid as libc::c_int, libc::RUSAGE_INFO_V2, info.as_mut_ptr().cast()) };
     (status == 0).then(|| unsafe { info.assume_init() }.ri_phys_footprint)
+}
+
+/// The private bytes of a process (what Task Manager shows as Commit size).
+#[cfg(windows)]
+fn footprint(pid: u32) -> Option<u64> {
+    #[repr(C)]
+    #[derive(Default)]
+    struct ProcessMemoryCounters {
+        cb: u32,
+        page_fault_count: u32,
+        peak_working_set_size: usize,
+        working_set_size: usize,
+        quota_peak_paged_pool_usage: usize,
+        quota_paged_pool_usage: usize,
+        quota_peak_non_paged_pool_usage: usize,
+        quota_non_paged_pool_usage: usize,
+        pagefile_usage: usize,
+        peak_pagefile_usage: usize,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut std::ffi::c_void;
+        fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+        fn GetExitCodeProcess(handle: *mut std::ffi::c_void, code: *mut u32) -> i32;
+        fn K32GetProcessMemoryInfo(handle: *mut std::ffi::c_void, counters: *mut ProcessMemoryCounters, size: u32) -> i32;
+    }
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const STILL_ACTIVE: u32 = 259;
+    // SAFETY: plain Win32 calls on a handle that is closed before returning.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return None;
+        }
+        let mut code = 0;
+        let mut counters = ProcessMemoryCounters { cb: size_of::<ProcessMemoryCounters>() as u32, ..Default::default() };
+        let alive = GetExitCodeProcess(handle, &mut code) != 0 && code == STILL_ACTIVE;
+        let ok = alive && K32GetProcessMemoryInfo(handle, &mut counters, counters.cb) != 0;
+        CloseHandle(handle);
+        ok.then_some(counters.pagefile_usage as u64)
+    }
 }
 
 /// Answers the client's DNS lookups with the IP that `pin` checked, and nothing else.
