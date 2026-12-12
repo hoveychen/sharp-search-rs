@@ -220,6 +220,8 @@ impl Server {
     }
 
     pub async fn answer_line(&self, data: &[u8]) -> Option<Value> {
+        // Windows PowerShell starts what it pipes into a program with a UTF-8 BOM.
+        let data = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data);
         match serde_json::from_slice::<Value>(data) {
             Err(_) => Some(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "Parse error"}})),
             Ok(Value::Object(message)) => self.answer(&message).await,
