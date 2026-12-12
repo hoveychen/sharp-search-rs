@@ -1,7 +1,7 @@
 name: Install
 
-# Runs the one-line installers against a published release on each platform, the way a user or
-# an agent would, and calls the installed server.
+# Runs the installers from the released commit (piped to sh and iex, the way a user or an agent
+# runs them) against a published release on each platform, and calls the installed server.
 on:
   workflow_run:
     workflows: [Release]
@@ -23,32 +23,32 @@ jobs:
     env:
       SHARP_SEARCH_VERSION: ${{ inputs.tag || github.event.workflow_run.head_branch }}
       SHARP_SEARCH_NO_MCP: "1"
-      REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: install.sh
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          if [ -n "$SHARP_SEARCH_VERSION" ]; then base=releases/download/$SHARP_SEARCH_VERSION; else base=releases/latest/download; fi
-          curl -fsSL "https://github.com/$REPO/$base/install.sh" | sh
+          sh < install.sh
           bin=$HOME/.local/bin
           test -x "$bin/challenge"
           echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | "$bin/sharp-search" | grep -q '"fetch"'
           "$bin/sharp-search" fetch https://example.com/ | grep -q 'Example Domain'
           # Installing again updates in place.
-          curl -fsSL "https://github.com/$REPO/$base/install.sh" | sh
+          sh < install.sh
       - name: install.ps1 (Windows PowerShell 5.1)
         if: runner.os == 'Windows'
         shell: powershell
         run: |
-          $base = if ($env:SHARP_SEARCH_VERSION) { "releases/download/$($env:SHARP_SEARCH_VERSION)" } else { 'releases/latest/download' }
-          irm "https://github.com/$($env:REPO)/$base/install.ps1" | iex
+          Get-Content install.ps1 -Raw | iex
+          if (Test-Path variable:dir) { throw 'install.ps1 left its variables behind' }
           $dir = Join-Path $env:LOCALAPPDATA 'Programs\sharp-search'
           if (-not (Test-Path "$dir\challenge.exe")) { throw 'challenge.exe missing' }
           if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -notcontains $dir) { throw 'not on the user PATH' }
-          # Windows PowerShell re-encodes what it pipes into a program; cmd passes the bytes as they are,
-          # as MCP clients do.
-          '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | & 'C:\Program Files\Git\usr\bin\xxd.exe' | Select-Object -First 2
+          # Windows PowerShell pipes text to a program with a UTF-8 BOM; cmd passes the bytes as they
+          # are, as MCP clients do.
           $out = cmd /c "echo {""jsonrpc"":""2.0"",""id"":1,""method"":""tools/list""}| ""$dir\sharp-search.exe"""
           if (-not ($out -match '"fetch"')) { throw "tools/list failed: $out" }
           $page = & "$dir\sharp-search.exe" fetch https://example.com/
@@ -57,5 +57,5 @@ jobs:
           $server = Start-Process "$dir\sharp-search.exe" -ArgumentList '--http' -PassThru -WindowStyle Hidden
           Start-Sleep 2
           if ($server.HasExited) { throw 'the server did not stay up' }
-          irm "https://github.com/$($env:REPO)/$base/install.ps1" | iex
+          Get-Content install.ps1 -Raw | iex
           Stop-Process $server -ErrorAction SilentlyContinue
