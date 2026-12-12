@@ -46,6 +46,8 @@ jobs:
           $dir = Join-Path $env:LOCALAPPDATA 'Programs\sharp-search'
           if (-not (Test-Path "$dir\challenge.exe")) { throw 'challenge.exe missing' }
           if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -notcontains $dir) { throw 'not on the user PATH' }
+          # What PowerShell pipes into a program is encoded with $OutputEncoding; send plain UTF-8.
+          $OutputEncoding = New-Object System.Text.UTF8Encoding $false
           $out = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | & "$dir\sharp-search.exe"
           if (-not ($out -match '"fetch"')) { throw "tools/list failed: $out" }
           $page = & "$dir\sharp-search.exe" fetch https://example.com/
