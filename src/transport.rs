@@ -2,7 +2,6 @@
 //! or sessions, where each POST gets one JSON response.
 
 use std::io::Write;
-use std::os::fd::FromRawFd;
 use std::sync::{Arc, Mutex};
 
 use axum::body::{Body, to_bytes};
@@ -15,14 +14,24 @@ use crate::text::urlsplit;
 
 const MAX_BODY: usize = 1 << 20;
 
-/// Points fd 1 at stderr, so that SearXNG's output stays out of the protocol stream, and returns
-/// the protocol stream.
+/// Points fd 1 at stderr, so that stray output stays out of the protocol stream, and returns the
+/// protocol stream.
+#[cfg(unix)]
 pub fn protocol_output() -> std::fs::File {
+    use std::os::fd::FromRawFd;
     unsafe {
         let out = libc::dup(1);
         libc::dup2(2, 1);
         std::fs::File::from_raw_fd(out)
     }
+}
+
+/// The protocol stream: a copy of the stdout handle.
+#[cfg(windows)]
+pub fn protocol_output() -> std::fs::File {
+    use std::os::windows::io::AsHandle;
+    let handle = std::io::stdout().as_handle().try_clone_to_owned().expect("stdout handle");
+    std::fs::File::from(handle)
 }
 
 pub async fn serve_stdio(server: Arc<Server>, out: std::fs::File) {
