@@ -54,6 +54,7 @@ fn test_messages() {
         assert_eq!(server.answer(&object(json!({"jsonrpc": "2.0", "id": 0, "method": "ping"}))).await.unwrap(), json!({"jsonrpc": "2.0", "id": 0, "result": {}}));
         assert_eq!(server.answer_line(b"{").await.unwrap()["error"]["code"], -32700);
         assert_eq!(server.answer_line(b"[]").await.unwrap()["error"]["code"], -32600);
+        assert!(server.answer_line(b"\xef\xbb\xbf{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/list\"}").await.unwrap()["result"]["tools"].is_array());
     });
 }
 
